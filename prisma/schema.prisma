@@ -1,0 +1,212 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  OPERATIONS
+  SUPERVISOR
+  GUARD
+}
+
+enum GuardStatus {
+  AVAILABLE
+  ON_DUTY
+  OFF_DUTY
+  INACTIVE
+}
+
+enum JobStatus {
+  PENDING
+  ASSIGNED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+  MANUAL_OVERRIDE
+}
+
+enum WebhookStatus {
+  QUEUED
+  PROCESSED
+  FAILED
+}
+
+enum AlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role
+  active       Boolean  @default(true)
+  sessions     Session[]
+  auditLogs    AuditLog[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Guard {
+  id               String       @id @default(cuid())
+  employeeCode     String       @unique
+  name             String
+  phone            String       @unique
+  address          String?
+  emergencyContact String?
+  status           GuardStatus  @default(AVAILABLE)
+  active           Boolean      @default(true)
+  documents        GuardDocument[]
+  assignments      GuardAssignment[]
+  attendance       Attendance[]
+  history          GuardHistory[]
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+}
+
+model GuardDocument {
+  id        String   @id @default(cuid())
+  guardId   String
+  type      String
+  url       String
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  guard     Guard    @relation(fields: [guardId], references: [id], onDelete: Cascade)
+}
+
+model Location {
+  id          String   @id @default(cuid())
+  name        String
+  address     String
+  latitude    Decimal?
+  longitude   Decimal?
+  active      Boolean  @default(true)
+  jobs        Job[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Job {
+  id          String            @id @default(cuid())
+  title       String
+  description String?
+  status      JobStatus         @default(PENDING)
+  locationId  String
+  startsAt    DateTime
+  endsAt      DateTime
+  supervisor  String?
+  location    Location          @relation(fields: [locationId], references: [id])
+  guards      GuardAssignment[]
+  alerts      Alert[]
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+}
+
+model GuardAssignment {
+  id         String   @id @default(cuid())
+  guardId    String
+  jobId      String
+  assignedBy String?
+  createdAt  DateTime @default(now())
+  guard      Guard    @relation(fields: [guardId], references: [id])
+  job        Job      @relation(fields: [jobId], references: [id])
+
+  @@unique([guardId, jobId])
+}
+
+model Attendance {
+  id           String           @id @default(cuid())
+  guardId      String
+  jobId        String?
+  status       AttendanceStatus
+  checkInAt    DateTime?
+  checkOutAt   DateTime?
+  source       String           @default("manual")
+  overrideNote String?
+  guard        Guard            @relation(fields: [guardId], references: [id])
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+}
+
+model Alert {
+  id           String        @id @default(cuid())
+  jobId         String?
+  title        String
+  description  String?
+  severity     AlertSeverity
+  acknowledged Boolean       @default(false)
+  job          Job?          @relation(fields: [jobId], references: [id])
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model WebhookEndpoint {
+  id        String   @id @default(cuid())
+  name      String
+  source    String
+  secret    String
+  active    Boolean  @default(true)
+  events    WebhookEvent[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model WebhookEvent {
+  id         String          @id @default(cuid())
+  endpointId String?
+  source     String
+  type       String
+  payload    Json
+  status     WebhookStatus   @default(QUEUED)
+  attempts   Int             @default(0)
+  lastError  String?
+  endpoint   WebhookEndpoint? @relation(fields: [endpointId], references: [id])
+  receivedAt DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+}
+
+model GuardHistory {
+  id        String   @id @default(cuid())
+  guardId   String
+  action    String
+  metadata  Json?
+  guard     Guard    @relation(fields: [guardId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  resource  String
+  metadata  Json?
+  ipAddress String?
+  user      User?    @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+}
